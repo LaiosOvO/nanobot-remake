@@ -14,17 +14,21 @@ llm = LiteLLMProvider(api_key=apikey, api_base=apibase, default_model=model)
 from nanobot_remake.agent.loop import AgentLoop
 from nanobot_remake.agent.tools.registry import ToolRegistry
 
-agent_loop = AgentLoop(provider=llm, tools=ToolRegistry(), model=model)
+# 确保 model 不为 None
+if not model:
+    model = "minimax/MiniMax-M2.5"
 
+agent_loop = AgentLoop(provider=llm, tools=ToolRegistry(), model=model)
 
 async def on_progress(message: str, tool_hint: bool = False) -> None:
     """进度回调函数，显示agent的思考和工具使用情况"""
     if tool_hint:
         # 显示工具提示
-        print(f"\n🔧 {message}\n")
+        print(f"🔧 {message}")
     else:
         # 显示思考过程
-        print(f"\n💭 思考中... {message}\n")
+        print(f"💭 思考: {message}")
+
 
 async def main():
     print("nanobot is running...")
@@ -35,8 +39,11 @@ async def main():
         if await want_exit(user_input):
             print("nanobot is exiting...")
             return
-        res = await agent_loop._run_agent_loop(initial_messages=message)    
-        message.append({"role": "assistant", "content": res})
+        res, tools_used, messages = await agent_loop._run_agent_loop(
+            initial_messages=message, 
+            on_progress=on_progress
+        )    
+        message = messages
         print("Agent:", res)
 
 
