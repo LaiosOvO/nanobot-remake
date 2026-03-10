@@ -1,13 +1,22 @@
 from nanobot_remake.providers import LiteLLMProvider
 from nanobot_remake.agent.tools.registry import ToolRegistry
-from nanobot_remake.agent.tools.filesystem import ReadFileTool
-from nanobot_remake.agent.tools.math import AddTool,CompareTool
+from nanobot_remake.agent.tools.filesystem import (
+    ReadFileTool,
+    WriteFileTool,
+    EditFileTool,
+    ListDirTool,
+)
+from nanobot_remake.agent.tools.web import WebFetchTool, WebSearchTool
+
+from nanobot_remake.agent.tools.math import CompareTool
 from nanobot_remake.utils import log
 from loguru import logger
 
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from pathlib import Path
 
 import json
+
 
 class AgentLoop:
     """
@@ -18,13 +27,25 @@ class AgentLoop:
     2. Executes tool calls
     3. Sends responses back
     """
-    def __init__(self, provider: LiteLLMProvider, tools: ToolRegistry, model: str, reasoning_effort: str = 'medium'):
+
+    def __init__(
+        self,
+        provider: LiteLLMProvider,
+        tools: ToolRegistry,
+        model: str,
+        reasoning_effort: str = "medium",
+        restrict_to_workspace: bool = False,
+        web_proxy: str | None = None,
+    ):
+
         self.provider = provider
-        self.max_iterations = 10
+        self.max_iterations = 100
         self.model = model
         self.tools = ToolRegistry()
-        self.workspace = './'
+        self.workspace = Path("./")
         self.reasoning_effort = reasoning_effort
+        self.restrict_to_workspace = restrict_to_workspace
+        self.web_proxy = web_proxy
         self._register_default_tools()
 
     def _strip_think(self, content: str | None) -> str | None:
@@ -33,8 +54,9 @@ class AgentLoop:
             return None
         # 移除<think>...</think>标签
         import re
+
         # 提取think内容
-        match = re.search(r'<think>(.*?)</think>', content, re.DOTALL)
+        match = re.search(r"<think>(.*?)</think>", content, re.DOTALL)
         if match:
             return match.group(1).strip()
         return None
@@ -45,21 +67,22 @@ class AgentLoop:
             return "No tools"
         tools = []
         for tc in tool_calls:
-            if hasattr(tc, 'function'):
+            if hasattr(tc, "function"):
                 tools.append(tc.function.name)
         return ", ".join(tools)
 
-
     def _register_default_tools(self) -> None:
         """Register the default set of tools."""
-        log('Register default tools')
-        # allowed_dir = self.workspace if self.restrict_to_workspace else None
-        # for cls in (ReadFileTool):
-        #     self.tools.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
-        
-        self.tools.register(AddTool())
+        log("Register default tools")
+        # self.tools.register(AddTool())
         self.tools.register(CompareTool())
+        # 注册文件操作工具
+        allowed_dir = self.workspace if self.restrict_to_workspace else None
+        for cls in (ReadFileTool, WriteFileTool, EditFileTool, ListDirTool):
+            self.tools.register(cls(workspace=self.workspace, allowed_dir=allowed_dir))
 
+        self.tools.register(WebSearchTool(proxy=self.web_proxy))
+        self.tools.register(WebFetchTool(proxy=self.web_proxy))
 
     async def _run_agent_loop(
         self,
@@ -90,7 +113,9 @@ class AgentLoop:
                         # 展示思考过程
                         await on_progress(thought)
                     # 展示使用了什么工具
-                    await on_progress(self._tool_hint(response.tool_calls), tool_hint=True)
+                    await on_progress(
+                        self._tool_hint(response.tool_calls), tool_hint=True
+                    )
 
                 tool_call_dicts = [
                     {
@@ -98,13 +123,15 @@ class AgentLoop:
                         "type": "function",
                         "function": {
                             "name": tc.name,
-                            "arguments": json.dumps(tc.arguments, ensure_ascii=False)
-                        }
+                            "arguments": json.dumps(tc.arguments, ensure_ascii=False),
+                        },
                     }
                     for tc in response.tool_calls
                 ]
                 messages = self.add_assistant_message(
-                    messages, response.content, tool_call_dicts,
+                    messages,
+                    response.content,
+                    tool_call_dicts,
                     reasoning_content=response.reasoning_content,
                     thinking_blocks=response.thinking_blocks,
                 )
@@ -114,7 +141,9 @@ class AgentLoop:
                     args_str = json.dumps(tool_call.arguments, ensure_ascii=False)
                     logger.info("Tool call: {}({})", tool_call.name, args_str[:200])
                     # 执行工具调用
-                    result = await self.tools.execute(tool_call.name, tool_call.arguments)
+                    result = await self.tools.execute(
+                        tool_call.name, tool_call.arguments
+                    )
                     messages = self.add_tool_result(
                         messages, tool_call.id, tool_call.name, result
                     )
@@ -124,10 +153,14 @@ class AgentLoop:
                 # poison the context and cause permanent 400 loops (#1303).
                 if response.finish_reason == "error":
                     logger.error("LLM returned error: {}", (clean or "")[:200])
-                    final_content = clean or "Sorry, I encountered an error calling the AI model."
+                    final_content = (
+                        clean or "Sorry, I encountered an error calling the AI model."
+                    )
                     break
                 messages = self.add_assistant_message(
-                    messages, clean, reasoning_content=response.reasoning_content,
+                    messages,
+                    clean,
+                    reasoning_content=response.reasoning_content,
                     thinking_blocks=response.thinking_blocks,
                 )
                 final_content = clean
@@ -142,10 +175,9 @@ class AgentLoop:
 
         return final_content, tools_used, messages
 
-
-
     def add_assistant_message(
-        self, messages: list[dict[str, Any]],
+        self,
+        messages: list[dict[str, Any]],
         content: str | None,
         tool_calls: list[dict[str, Any]] | None = None,
         reasoning_content: str | None = None,
@@ -163,9 +195,19 @@ class AgentLoop:
         return messages
 
     def add_tool_result(
-        self, messages: list[dict[str, Any]],
-        tool_call_id: str, tool_name: str, result: str,
+        self,
+        messages: list[dict[str, Any]],
+        tool_call_id: str,
+        tool_name: str,
+        result: str,
     ) -> list[dict[str, Any]]:
         """Add a tool result to the message list."""
-        messages.append({"role": "tool", "tool_call_id": tool_call_id, "name": tool_name, "content": result})
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_call_id,
+                "name": tool_name,
+                "content": result,
+            }
+        )
         return messages

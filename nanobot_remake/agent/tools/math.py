@@ -36,6 +36,7 @@ class AddTool(Tool):
         except Error as e:
             return f"Error: {e}"
 
+
 class CompareTool(Tool):
     """Tool to compare number."""
     def __init__(self):

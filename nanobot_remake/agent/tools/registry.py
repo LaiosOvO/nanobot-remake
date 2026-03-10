@@ -2,6 +2,8 @@ from typing import Any
 
 from nanobot_remake.agent.tools.base import Tool
 
+from nanobot_remake.utils import log2
+
 class ToolRegistry:
     """
     Registry for agent tools.
@@ -14,6 +16,7 @@ class ToolRegistry:
 
     def register(self, tool: Tool) -> None:
         """Register a tool."""
+        log2(f"Registering tool: {tool.description}")
         self._tools[tool.name] = tool
 
     def unregister(self, name: str) -> None:
