@@ -10,7 +10,7 @@ from typing import Any
 import platform
 from loguru import logger
 # from nanobot.agent.memory import MemoryStore
-# from nanobot.agent.skills import SkillsLoader
+from nanobot_remake.agent.skills import SkillsLoader
 # from nanobot.utils.helpers import detect_image_mime
 from nanobot_remake.utils.helpers import detect_image_mime
 
@@ -23,6 +23,7 @@ class ContextBuilder:
 
     def __init__(self, workspace: Path):
         self.workspace = workspace
+        self.skills = SkillsLoader(workspace)
 
     # core logic
     def build_system_prompt(self, skill_names: list[str] | None = None) -> str:
@@ -33,7 +34,24 @@ class ContextBuilder:
         if bootstrap:
             parts.append(bootstrap)
 
-        return "\n\n".join(parts)
+
+        always_skills = self.skills.get_always_skills()
+        if always_skills:
+            always_content = self.skills.load_skills_for_context(always_skills)
+            if always_content:
+                parts.append(f"# Active Skills\n\n{always_content}")
+
+        skills_summary = self.skills.build_skills_summary()
+        if skills_summary:
+            parts.append(f"""# Skills
+
+The following skills extend your capabilities. To use a skill, read its SKILL.md file using the read_file tool.
+Skills with available="false" need dependencies installed first - you can try installing them with apt/brew.
+
+{skills_summary}""")
+
+        return "\n\n---\n\n".join(parts)
+
 
     def build_messages(
         self,
@@ -62,8 +80,6 @@ class ContextBuilder:
             *history,
             {"role": "user", "content": merged},
         ]
-
-
 
     # common method
     @staticmethod

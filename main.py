@@ -35,7 +35,6 @@ async def main():
     message = []
     while True:
         user_input = input("User: ")
-        # message.append({"role": "user", "content": user_input})
         if await want_exit(user_input):
             print("nanobot is exiting...")
             return
@@ -43,18 +42,12 @@ async def main():
             user_input, 
             on_progress=on_progress
         )    
-        # message.append({"role": "assistant", "content": res})
         print("Agent:", res)
 
 
 async def want_exit(user_input: str) -> bool:
     return user_input.strip() == "exit" or user_input.strip() == "/exit" or user_input.strip() == "/quit" or user_input.strip() == "/q" or user_input.strip() == "q"
 
-# async def agent_loop(user_input: str) -> str:
-#     res = await llm.chat(
-#         messages=[{"role": "user", "content": user_input}],
-#     )
-#     return res.content
 
 if __name__ == "__main__":
     asyncio.run(main())
