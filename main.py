@@ -35,15 +35,15 @@ async def main():
     message = []
     while True:
         user_input = input("User: ")
-        message.append({"role": "user", "content": user_input})
+        # message.append({"role": "user", "content": user_input})
         if await want_exit(user_input):
             print("nanobot is exiting...")
             return
-        res, tools_used, messages = await agent_loop._run_agent_loop(
-            initial_messages=message, 
+        res = await agent_loop.chat(
+            user_input, 
             on_progress=on_progress
         )    
-        message = messages
+        # message.append({"role": "assistant", "content": res})
         print("Agent:", res)
 
 

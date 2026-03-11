@@ -14,9 +14,21 @@ from loguru import logger
 
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from pathlib import Path
+from loguru import logger
 
 import json
+from datetime import datetime
 
+from nanobot_remake.agent.context import ContextBuilder
+
+
+session = {
+    "message": [],
+    "updateAt": datetime.now(),
+}
+
+
+workspace = '/Users/admin/ai/ref/nanobot/nanobot-remake/workspace'
 
 class AgentLoop:
     """
@@ -27,6 +39,8 @@ class AgentLoop:
     2. Executes tool calls
     3. Sends responses back
     """
+    _TOOL_RESULT_MAX_CHARS = 500
+
 
     def __init__(
         self,
@@ -46,6 +60,10 @@ class AgentLoop:
         self.reasoning_effort = reasoning_effort
         self.restrict_to_workspace = restrict_to_workspace
         self.web_proxy = web_proxy
+
+        self._history = []
+
+        self.context = ContextBuilder(Path(workspace))
         self._register_default_tools()
 
     def _strip_think(self, content: str | None) -> str | None:
@@ -211,3 +229,24 @@ class AgentLoop:
             }
         )
         return messages
+    
+
+
+    async def chat(self, message: str,on_progress: Callable[..., Awaitable[None]] | None = None,) -> str:
+        # 1. 构建消息
+        initial_messages = self.context.build_messages(
+            history=self._history,
+            current_message=message,
+        )
+        print(initial_messages)
+        # 2. 跑 agent loop
+        final_content, tools_used, all_msgs = await self._run_agent_loop(initial_messages,on_progress)
+        # 3. 简单保存历史（仅 user + assistant）
+        self._history.append({"role": "user", "content": message})
+        self._history.append({"role": "assistant", "content": final_content})
+
+        print(self._history)
+        # 4. 防止历史过长
+        if len(self._history) > 100:
+            self._history = self._history[-100:]
+        return final_content
