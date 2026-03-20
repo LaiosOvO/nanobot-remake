@@ -1,0 +1,7 @@
+litellm
+loguru
+python-dotenv
+httpx
+ddgs
+readability-lxml
+json-repair

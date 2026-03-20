@@ -1,9 +1,14 @@
 import asyncio
 import os
-from dotenv import load_dotenv
 
 # 先加载环境变量
 from nanobot_remake.providers.litellm_provider import LiteLLMProvider
+
+from nanobot_remake.bus.queue import MessageBus
+from nanobot_remake.bus.events import InboundMessage
+from nanobot_remake.bus.events import OutboundMessage
+from nanobot_remake.channels.mock import MockChannel
+from dotenv import load_dotenv
 
 load_dotenv(override=False)
 apikey = os.environ.get("OPENAI_API_KEY")
@@ -30,7 +35,7 @@ async def on_progress(message: str, tool_hint: bool = False) -> None:
         print(f"💭 思考: {message}")
 
 
-async def main():
+async def agent_answer(user_input: str) -> str:
     print("nanobot is running...")
     message = []
     while True:
@@ -43,6 +48,27 @@ async def main():
             on_progress=on_progress
         )    
         print("Agent:", res)
+
+
+
+async def main():
+    bus = MessageBus()
+    channel = MockChannel(bus)
+    # 起个线程单独监听输出
+    channel.start()
+    while True:
+        user_input = input("User: ")
+        if await want_exit(user_input):
+            print("nanobot is exiting...")
+            channel.stop()
+            return
+
+        await channel.user_send_message( 
+            sender_id="user",
+            chat_id="mock",
+            content=user_input)
+        # print("Agent:", res)
+    pass
 
 
 async def want_exit(user_input: str) -> bool:
